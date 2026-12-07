@@ -15,6 +15,7 @@ import school.sptech.exemplojwt.Exceptions.GarcomNaoExisteException;
 import school.sptech.exemplojwt.Exceptions.MesaNaoExisteException;
 import school.sptech.exemplojwt.Exceptions.PedidoNaoExisteException;
 import school.sptech.exemplojwt.Exceptions.UsuarioNaoGarcomException;
+import school.sptech.exemplojwt.observer.PedidoObserver;
 import school.sptech.exemplojwt.repository.ItemPedidoRepository;
 import school.sptech.exemplojwt.repository.MesaRepository;
 import school.sptech.exemplojwt.repository.PedidoRepository;
@@ -33,14 +34,19 @@ public class PedidoService {
     private final UsuarioRepository usuarioRepository;
     private final ItemPedidoRepository itemPedidoRepository;
 
+    // OBSERVER: o Spring injeta TODAS as classes @Component que implementam PedidoObserver
+    private final List<PedidoObserver> observers;
+
     public PedidoService(PedidoRepository pedidoRepository,
                          MesaRepository mesaRepository,
                          UsuarioRepository usuarioRepository,
-                         ItemPedidoRepository itemPedidoRepository) {
+                         ItemPedidoRepository itemPedidoRepository,
+                         List<PedidoObserver> observers) {
         this.pedidoRepository = pedidoRepository;
         this.mesaRepository = mesaRepository;
         this.usuarioRepository = usuarioRepository;
         this.itemPedidoRepository = itemPedidoRepository;
+        this.observers = observers;
     }
 
     public List<Pedido> filtrar(StatusPedido status, Integer mesa, Long garcom, LocalDate data) {
@@ -84,7 +90,13 @@ public class PedidoService {
         Pedido pedido = buscarPorId(id);
         pedido.setStatus(status);
         pedido.setAtualizado_em(LocalDateTime.now());
-        return pedidoRepository.save(pedido);
+        Pedido salvo = pedidoRepository.save(pedido);
+
+        // OBSERVER em ação: o service não sabe quem são os observers,
+        // apenas avisa todos que a mudança aconteceu.
+        observers.forEach(observer -> observer.aoMudarStatus(salvo, status));
+
+        return salvo;
     }
 
     @Transactional

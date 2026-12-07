@@ -8,6 +8,7 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Sort;
@@ -22,6 +23,7 @@ import school.sptech.exemplojwt.dto.StatusPedido;
 import school.sptech.exemplojwt.entity.Mesa;
 import school.sptech.exemplojwt.entity.Pedido;
 import school.sptech.exemplojwt.entity.Usuario;
+import school.sptech.exemplojwt.observer.PedidoObserver;
 import school.sptech.exemplojwt.repository.ItemPedidoRepository;
 import school.sptech.exemplojwt.repository.MesaRepository;
 import school.sptech.exemplojwt.repository.PedidoRepository;
@@ -30,6 +32,7 @@ import school.sptech.exemplojwt.service.PedidoService;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -47,6 +50,10 @@ class PedidoServiceTest {
 
     @Mock
     private ItemPedidoRepository itemPedidoRepository;
+
+    // Lista real (vazia) de observers; cada teste adiciona os que precisar
+    @Spy
+    private List<PedidoObserver> observers = new ArrayList<>();
 
     @InjectMocks
     private PedidoService service;
@@ -291,6 +298,38 @@ class PedidoServiceTest {
         Mockito.verify(pedidoRepository, Mockito.never()).save(ArgumentMatchers.any());
     }
 
+
+    @Test
+    @DisplayName("Deve notificar todos os observers ao atualizar o status")
+    void deveNotificarTodosOsObserversAoAtualizarStatus() {
+        PedidoObserver observer1 = Mockito.mock(PedidoObserver.class);
+        PedidoObserver observer2 = Mockito.mock(PedidoObserver.class);
+        observers.add(observer1);
+        observers.add(observer2);
+
+        Pedido pedido = criarPedido(1L, StatusPedido.RECEBIDO, criarMesa(1L, 1), null, LocalDateTime.now().minusMinutes(5));
+        Mockito.when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedido));
+        Mockito.when(pedidoRepository.save(ArgumentMatchers.any(Pedido.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.atualizarStatus(1L, StatusPedido.PRONTO);
+
+        Mockito.verify(observer1).aoMudarStatus(pedido, StatusPedido.PRONTO);
+        Mockito.verify(observer2).aoMudarStatus(pedido, StatusPedido.PRONTO);
+    }
+
+    @Test
+    @DisplayName("Nao deve notificar observers quando o pedido nao existe")
+    void naoDeveNotificarObserversQuandoPedidoNaoExiste() {
+        PedidoObserver observer = Mockito.mock(PedidoObserver.class);
+        observers.add(observer);
+        Mockito.when(pedidoRepository.findById(99L)).thenReturn(Optional.empty());
+
+        Assertions.assertThrows(PedidoNaoExisteException.class,
+                () -> service.atualizarStatus(99L, StatusPedido.PRONTO));
+
+        Mockito.verifyNoInteractions(observer);
+    }
 
     @Test
     @DisplayName("Deve deletar os itens e depois o pedido")
